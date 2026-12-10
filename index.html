@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex,nofollow">
+<title>Semper</title>
+<meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111a1b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로</a>
+<header id="top"><button id="back" aria-label="뒤로">‹</button><h1 id="title">Semper</h1><button id="find">검색</button></header>
+<nav id="nav" aria-label="메뉴"></nav>
+<main id="main" tabindex="-1"></main>
+<aside id="side" aria-label="이어진 자료"></aside>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>자바스크립트를 켜야 합니다.</noscript>
+</body>
+</html>
