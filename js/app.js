@@ -44,15 +44,15 @@ function bindPicker() {
     finally { busy = false; inp.disabled = false; inp.value = ''; lock?.release().catch(() => {}); }
   };
 }
-const weekStrip = (ds, cur) => `<div class="week">${ds.map(d => `<a href="#/day/${d.day}" ${d.day === cur ? 'aria-current="page"' : ''}><small>${esc(d.wd || '')}</small><b>${d.day}</b><small>${esc({조직신학: '조직', 실천신학: '실천'}[d.cat] || d.cat)}</small></a>`).join('')}</div>`;
+const weekStrip = (ds, cur) => `<div class="week">${ds.map(d => `<a href="#/day/${d.day}" ${d.day === cur ? 'aria-current="page"' : ''}><small>${esc(d.wd || '')}</small><b>${d.day}</b><small>${esc({조직신학: '조직', 실천신학: '실천'}[d.cat] || d.cat || '')}</small></a>`).join('')}</div>`;
 
 const V = {
   async today() {
     title('Semper'); if (await empty()) return;
-    const ps = await db.all('packs'), p = ps.find(x => x.start) || ps[0], all = await items(), n = p.start ? today(p.start) : 0, it = all.find(i => i.day === n), last = await db.kv('last'), wk = all.filter(i => i.kind === 'week').pop(), days = all.filter(i => i.week === wk?.week && i.kind === 'day');
-    let h = it ? head(`Day ${n}`, esc(it.title)) + `<div class="row"><a class="btn" href="#/day/${n}">읽기</a></div>` : head(`Day ${n}`, '오늘 강의는 이 자료 묶음에 아직 없습니다. 아래 주간을 이어서 읽을 수 있습니다.');
+    const ps = await db.all('packs'), p = ps.find(x => x.start) || ps[0], all = await items(), n = p.start ? today(p.start) : 0, it = all.find(i => i.day === n), last = await db.kv('last'), wn = Math.max(1, Math.ceil(n / 7)), wk = all.find(i => i.kind === 'week' && i.week === wn), days = Array.from({length: 7}, (_, k) => wn * 7 - 6 + k).map(d => all.find(i => i.kind === 'day' && i.day === d) || {day: d});
+    let h = it ? head(`Day ${n}`, esc(it.title)) + `<div class="row"><a class="btn" href="#/day/${n}">읽기</a></div>` : head(`Day ${n}`, n < 1 ? '커리큘럼이 아직 시작되지 않았습니다.' : '오늘 강의는 아직 자료에 없습니다.');
     if (last) h += `<p class="sec">이어 읽기</p>` + ul([li(last.h, esc(last.t), esc(last.s))]);
-    if (wk) { const intro = await db.get('docs', wk.id); h += `<p class="sec">${esc(wk.title)}</p>${weekStrip(days, n)}<div class="read theme">${intro.sections[0].html}</div>`; }
+    if (n >= 1) { const intro = wk && await db.get('docs', wk.id); h += `<p class="sec">${esc(wk?.title || `Week ${wn}`)}</p>${weekStrip(days, n)}` + (intro ? `<div class="read theme">${intro.sections[0].html}</div>` : `<p class="hint">Week ${wn} 강의안은 아직 자료에 없습니다. 강의안 묶음을 새로 넣으면 여기에 나옵니다.</p>`); }
     main.innerHTML = h; linkify($('.read', main) || main);
   },
   async plan() {
