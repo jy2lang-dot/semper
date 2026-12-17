@@ -6,7 +6,7 @@ async function load() {
   return cache ??= (async () => {
     const [items, docs, images, books, bible, packs] = await Promise.all(['items', 'docs', 'images', 'books', 'bible', 'packs'].map(db.all));
     const I = new Map(items.map(i => [i.id, i])), units = [];
-    for (const d of docs) d.blocks.forEach((bs, si) => bs.forEach((t, k) => units.push({item: I.get(d.id), tab: d.sections[si], k, t, n: norm(t)})));
+    for (const d of docs) if (I.get(d.id)?.kind !== 'old') d.blocks.forEach((bs, si) => bs.forEach((t, k) => units.push({item: I.get(d.id), tab: d.sections[si], k, t, n: norm(t)})));
     const ver = []; for (const c of bible) for (const r of c.rows) if (r[1]) ver.push({ver: c.ver, b: c.b, c: c.c, v: r[0], t: r[1], n: norm(r[1])});
     ver.sort((a, b) => a.b - b.b || a.c - b.c || a.v - b.v);
     const pages = books.flatMap(b => b.text.map((t, i) => ({book: b, p: i + 1, t, n: norm(t)})));
@@ -16,7 +16,7 @@ async function load() {
 export async function search(q) {
   const D = await load(), ws = norm(q).trim().split(/\s+/).filter(Boolean), full = norm(q).trim().replace(/\s+/g, ' '); if (!ws.length) return null;
   const hit = n => ws.every(w => n.includes(w)), rank = (a, b) => b.n.includes(full) - a.n.includes(full);
-  const titles = D.items.filter(i => hit(norm(i.title + ' ' + (i.day ? 'day ' + i.day : '') + ' ' + (i.sub || ''))));
+  const titles = D.items.filter(i => i.kind !== 'old' && hit(norm(i.title + ' ' + (i.day ? 'day ' + i.day : '') + ' ' + (i.sub || ''))));
   return {ref: parseQuery(q), words: ws.length > 1 ? [full, ...ws] : ws, titles, text: D.units.filter(u => hit(u.n)).sort(rank), images: D.images.filter(i => hit(norm(i.title))), bible: D.ver.filter(v => hit(v.n)), pages: D.pages.filter(p => hit(p.n)).sort(rank), names: D.names};
 }
 export function snippet(t, ws, esc, len = 110) {

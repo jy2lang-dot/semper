@@ -2,7 +2,7 @@ import {$, $$, esc, main, side, go, toast, freeUrls, linkify, verseSheet, num} f
 import * as db from './db.js'; import {BOOKS} from './books.js'; import {label} from './refs.js';
 import {fillFigures, openImage} from './viewer.js'; import {openPdf, closePdf} from './pdf.js';
 import {search, snippet, markWords, norm, resetSearch} from './search.js'; import {importPack, removePack} from './importer.js'; import * as G from './gdrive.js';
-export const VERSION = '시험판 1';
+export const VERSION = '기본판 1';
 const MENU = [['today', '오늘'], ['plan', '커리큘럼'], ['topics', '주제'], ['bible', '성경'], ['library', '내 서재']];
 const CATS = ['구약', '신약', '조직신학', '교회사', '변증학', '통합', '실천신학'];
 const day1 = d => new Date(...d.split('-').map((x, i) => i === 1 ? x - 1 : +x));
@@ -46,19 +46,20 @@ const V = {
   },
   async plan() {
     title('커리큘럼'); if (await empty()) return; const all = (await items()).filter(i => i.kind === 'day'), W = Map.groupBy ? Map.groupBy(all, i => i.week) : all.reduce((m, i) => m.set(i.week, [...(m.get(i.week) || []), i]), new Map());
-    main.innerHTML = head('Year 1') + [...W].sort((a, b) => a[0] - b[0]).map(([w, d]) => `<p class="sec">Week ${w}</p>${ul(d.map(itemLi))}`).join('');
+    const guide = (await items()).filter(i => i.kind === 'plan');
+    main.innerHTML = (guide.length ? ul(guide.map(itemLi)) : '') + head('Year 1') + [...W].sort((a, b) => a[0] - b[0]).map(([w, d]) => `<p class="sec">Week ${w}</p>${ul(d.map(itemLi))}`).join('');
   },
   async day(n, tab, k) {
     const i = (await items()).find(x => x.day === +n);
-    if (!i) { title('Day ' + n); if (await empty()) return; main.innerHTML = head(`Day ${esc(n)}`, '이 Day는 지금 넣은 자료 묶음에 없습니다. 시험판에는 Day 41, 148, 190–196만 들어 있습니다.') + `<div class="row"><a class="btn" href="#/plan">있는 Day 보기</a></div>`; return; }
+    if (!i) { title('Day ' + n); if (await empty()) return; main.innerHTML = head(`Day ${esc(n)}`, '이 Day는 지금 넣은 자료 묶음에 없습니다. 아직 쓰지 않았거나 원고를 찾지 못한 Day입니다.') + `<div class="row"><a class="btn" href="#/plan">있는 Day 보기</a></div>`; return; }
     return showDoc(i, tab, k);
   },
   async item(id, tab, k) { const i = await db.get('items', id); if (!i) { main.innerHTML = head('자료를 찾지 못했습니다'); return; } if (i.day && tab !== 'img') return showDoc(i, tab, k); return showDoc(i, tab, k); },
   async topics(cat) {
-    title(cat || '주제'); if (await empty()) return; const all = (await items()).filter(i => i.cat), img = await db.all('images'), books = await db.all('books');
+    title(cat || '주제'); if (await empty()) return; const all = (await items()).filter(i => i.cat && i.kind !== 'old'), img = await db.all('images'), books = await db.all('books');
     if (!cat) { main.innerHTML = head('주제') + ul([...CATS.map(c => { const n = all.filter(i => i.cat === c).length; return li(`#/topics/${c}`, c, n ? `글 ${n}편` : '아직 없음'); }), li('#/images', '그림 모음', `${img.length}점`)]); return; }
-    const mine = all.filter(i => i.cat === cat), bk = books.filter(b => b.cat === cat), im = img.filter(i => i.cat === cat);
-    main.innerHTML = head(cat) + (mine.length ? ul(mine.map(itemLi)) : '<p class="hint">이 묶음에는 해당하는 글이 없습니다.</p>') + (bk.length ? `<p class="sec">관련 도서</p>${ul(bk.map(bookLi))}` : '') + (im.length ? `<p class="sec">그림</p>${gallery(im)}` : ''); await fillFigures(main);
+    const mine = all.filter(i => i.cat === cat && i.kind === 'day'), ess = all.filter(i => i.cat === cat && i.kind !== 'day'), bk = books.filter(b => b.cat === cat), im = img.filter(i => i.cat === cat);
+    main.innerHTML = head(cat) + (ess.length ? `<p class="sec">논고·특별판</p>${ul(ess.map(itemLi))}` : '') + (mine.length ? `<p class="sec">강의 Day</p>${ul(mine.map(itemLi))}` : '') + (mine.length || ess.length ? '' : '<p class="hint">이 묶음에는 해당하는 글이 없습니다.</p>') + (bk.length ? `<p class="sec">관련 도서</p>${ul(bk.map(bookLi))}` : '') + (im.length ? `<p class="sec">그림</p>${gallery(im)}` : ''); await fillFigures(main);
   },
   async images() { title('그림 모음'); if (await empty()) return; const im = await db.all('images'); main.innerHTML = head('그림 모음', `${im.length}점`) + gallery(im); await fillFigures(main); },
   async bible(b, c, v) {
@@ -119,13 +120,15 @@ async function showDoc(i, tab, k) {
   const s = d.sections.find(x => x.id === tab), base = i.day ? `#/day/${i.day}` : `#/item/${i.id}`; title(i.day ? `Day ${i.day}` : i.title);
   const wk = i.day ? all.filter(x => x.kind === 'day' && x.week === i.week) : [];
   main.innerHTML = (wk.length > 1 ? weekStrip(wk, i.day) : '') + head(i.title, esc([short(i.sub), i.date].filter(Boolean).join(', '))) + (tabs.length > 1 ? `<div class="tabs" role="tablist">${tabs.map(([id, t]) => `<button role="tab" data-t="${id}" aria-selected="${id === tab}">${t}</button>`).join('')}</div>` : '') + (s ? `<div class="read">${s.html}</div>` : gallery(im));
-  if (i.day && !tabs.some(t => t[0] === 'lecture')) $('.tabs', main)?.insertAdjacentHTML('afterend', '<p class="hint">이 Day의 강의안은 시험판에 넣지 않았습니다.</p>');
+  if (i.day && !tabs.some(t => t[0] === 'lecture')) $('.tabs', main)?.insertAdjacentHTML('afterend', '<p class="hint">이 Day의 강의안 원고는 자료에 없습니다.</p>');
+  if (i.kind === 'old') { const p = all.find(x => x.id === i.parent); main.insertAdjacentHTML('afterbegin', `<p class="hint">이전 판입니다.${p ? ` 대표본: <a href="#/item/${p.id}">${esc(p.title)}</a>` : ''}</p>`); }
   if (tab === 'qa' && !tabs.some(t => t[0] === 'deep')) $('.read', main).insertAdjacentHTML('afterbegin', '<p class="hint">이 Day의 심화는 아직 없어 질문만 보입니다.</p>');
   const r = $('.read', main); if (r) linkify(r, d.ctx);
   $$('[data-t]', main).forEach(b => b.onclick = () => { db.setKv('tab:' + i.id, b.dataset.t); const h = `${base}/${b.dataset.t}`; if (location.hash === h) return; history.replaceState(null, '', h); route(); });
   db.setKv('tab:' + i.id, tab); if (i.kind !== 'week') db.setKv('last', {h: `${base}/${tab}`, t: (i.day ? `Day ${i.day}. ` : '') + i.title, s: tabs.find(t => t[0] === tab)[1]});
   const toc = r ? $$('h2,h3', r).filter(h => !h.closest('.q') && !(tab === 'qa' && h.tagName === 'H3')) : [], rel = i.days.filter(n => all.some(x => x.day === n)).map(n => all.find(x => x.day === n)), out = i.days.filter(n => !all.some(x => x.day === n));
-  side.innerHTML = (toc.length > 2 ? `<p class="sec">목차</p>${ul(toc.map((h, n) => `<li><a href="#" data-toc="${n}" ${h.tagName === 'H3' ? 'style="padding-left:14px;font-size:14px"' : ''}>${esc(h.textContent)}</a></li>`))}` : '') + (rel.length ? `<p class="sec">이어진 Day</p>${ul(rel.map(itemLi))}` : '') + (out.length ? `<p class="hint">이 묶음에 없는 관련 Day: ${out.join(', ')}</p>` : '') + (i.ch.length ? `<p class="sec">다룬 성경</p><p>${[...i.ch].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([x]) => { const [b, c] = x.split(':').map(Number); return `<a href="#/bible/${b}/${c}">${label({b, c})}</a>`; }).join(', ')}</p>` : '');
+  const olds = all.filter(x => x.kind === 'old' && x.parent === i.id);
+  side.innerHTML = (toc.length > 2 ? `<p class="sec">목차</p>${ul(toc.map((h, n) => `<li><a href="#" data-toc="${n}" ${h.tagName === 'H3' ? 'style="padding-left:14px;font-size:14px"' : ''}>${esc(h.textContent)}</a></li>`))}` : '') + (rel.length ? `<p class="sec">이어진 Day</p>${ul(rel.map(itemLi))}` : '') + (out.length ? `<p class="hint">이 묶음에 없는 관련 Day: ${out.join(', ')}</p>` : '') + (olds.length ? `<p class="sec">이전 판</p>${ul(olds.map(o => li(`#/item/${o.id}`, esc(o.title), esc(o.src || ''))))}` : '') + (i.ch.length ? `<p class="sec">다룬 성경</p><p>${[...i.ch].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([x]) => { const [b, c] = x.split(':').map(Number); return `<a href="#/bible/${b}/${c}">${label({b, c})}</a>`; }).join(', ')}</p>` : '');
   $$('[data-toc]', side).forEach(a => a.onclick = e => { e.preventDefault(); toc[a.dataset.toc].scrollIntoView({block: 'start'}); });
   await fillFigures(main); posKey = `pos:${i.id}:${tab}`;
   if (focusImg) { await sleep(60); $(`[data-img="${CSS.escape(focusImg)}"]`, main)?.scrollIntoView({block: 'center'}); return true; }
