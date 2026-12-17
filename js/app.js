@@ -1,9 +1,9 @@
 import {$, $$, esc, main, side, go, toast, freeUrls, linkify, verseSheet, num} from './ui.js';
 import * as db from './db.js'; import {BOOKS} from './books.js'; import {label} from './refs.js';
 import {fillFigures, openImage} from './viewer.js'; import {openPdf, closePdf} from './pdf.js';
-import {search, snippet, markWords, norm, resetSearch} from './search.js'; import {importPack, removePack} from './importer.js'; import * as G from './gdrive.js';
+import {search, searchBooks, snippet, markWords, norm, resetSearch} from './search.js'; import {importPack, removePack} from './importer.js'; import * as G from './gdrive.js';
 export const VERSION = '기본판 1';
-const MENU = [['today', '오늘'], ['plan', '커리큘럼'], ['topics', '주제'], ['bible', '성경'], ['library', '내 서재']];
+const MENU = [['today', '오늘'], ['plan', '커리큘럼'], ['topics', '주제'], ['bible', '성경'], ['library', '서재']];
 const CATS = ['구약', '신약', '조직신학', '교회사', '변증학', '통합', '실천신학'];
 const day1 = d => new Date(...d.split('-').map((x, i) => i === 1 ? x - 1 : +x));
 const today = start => Math.round((new Date(new Date().setHours(0, 0, 0, 0)) - day1(start)) / 864e5) + 1;
@@ -38,7 +38,7 @@ const weekStrip = (ds, cur) => `<div class="week">${ds.map(d => `<a href="#/day/
 const V = {
   async today() {
     title('Semper'); if (await empty()) return;
-    const [p] = await db.all('packs'), all = await items(), n = today(p.start), it = all.find(i => i.day === n), last = await db.kv('last'), wk = all.filter(i => i.kind === 'week').pop(), days = all.filter(i => i.week === wk?.week && i.kind === 'day');
+    const ps = await db.all('packs'), p = ps.find(x => x.start) || ps[0], all = await items(), n = p.start ? today(p.start) : 0, it = all.find(i => i.day === n), last = await db.kv('last'), wk = all.filter(i => i.kind === 'week').pop(), days = all.filter(i => i.week === wk?.week && i.kind === 'day');
     let h = it ? head(`Day ${n}`, esc(it.title)) + `<div class="row"><a class="btn" href="#/day/${n}">읽기</a></div>` : head(`Day ${n}`, '오늘 강의는 이 자료 묶음에 아직 없습니다. 아래 주간을 이어서 읽을 수 있습니다.');
     if (last) h += `<p class="sec">이어 읽기</p>` + ul([li(last.h, esc(last.t), esc(last.s))]);
     if (wk) { const intro = await db.get('docs', wk.id); h += `<p class="sec">${esc(wk.title)}</p>${weekStrip(days, n)}<div class="read theme">${intro.sections[0].html}</div>`; }
@@ -59,7 +59,7 @@ const V = {
     title(cat || '주제'); if (await empty()) return; const all = (await items()).filter(i => i.cat && i.kind !== 'old'), img = await db.all('images'), books = await db.all('books');
     if (!cat) { main.innerHTML = head('주제') + ul([...CATS.map(c => { const n = all.filter(i => i.cat === c).length; return li(`#/topics/${c}`, c, n ? `글 ${n}편` : '아직 없음'); }), li('#/images', '그림 모음', `${img.length}점`)]); return; }
     const mine = all.filter(i => i.cat === cat && i.kind === 'day'), ess = all.filter(i => i.cat === cat && i.kind !== 'day'), bk = books.filter(b => b.cat === cat), im = img.filter(i => i.cat === cat);
-    main.innerHTML = head(cat) + (ess.length ? `<p class="sec">논고·특별판</p>${ul(ess.map(itemLi))}` : '') + (mine.length ? `<p class="sec">강의 Day</p>${ul(mine.map(itemLi))}` : '') + (mine.length || ess.length ? '' : '<p class="hint">이 묶음에는 해당하는 글이 없습니다.</p>') + (bk.length ? `<p class="sec">관련 도서</p>${ul(bk.map(bookLi))}` : '') + (im.length ? `<p class="sec">그림</p>${gallery(im)}` : ''); await fillFigures(main);
+    main.innerHTML = head(cat) + (ess.length ? `<p class="sec">논고·특별판</p>${ul(ess.map(itemLi))}` : '') + (mine.length ? `<p class="sec">강의 Day</p>${ul(mine.map(itemLi))}` : '') + (mine.length || ess.length ? '' : '<p class="hint">이 묶음에는 해당하는 글이 없습니다.</p>') + (bk.length ? `<p class="sec">관련 도서 <span class="hint">${bk.length}권</span></p>${ul(bk.sort((x, y) => (x.order || 0) - (y.order || 0)).slice(0, 30).map(bookLi))}${bk.length > 30 ? '<p class="hint">나머지는 서재에서 볼 수 있습니다.</p>' : ''}` : '') + (im.length ? `<p class="sec">그림</p>${gallery(im)}` : ''); await fillFigures(main);
   },
   async images() { title('그림 모음'); if (await empty()) return; const im = await db.all('images'); main.innerHTML = head('그림 모음', `${im.length}점`) + gallery(im); await fillFigures(main); },
   async bible(b, c, v) {
@@ -68,24 +68,38 @@ const V = {
     const B = BOOKS[b - 1]; if (!B || c && !B.v[c - 1]) return go('#/bible');
     if (!c) { title(B.ko); main.innerHTML = head(B.ko, `${B.v.length}${b === 19 ? '편' : '장'}`) + `<div class="grid">${B.v.map((_, i) => `<a href="#/bible/${b}/${i + 1}">${i + 1}</a>`).join('')}</div>`; return; }
     title(label({b, c})); db.setKv('bible', {b, c});
-    const mode = await db.kv('ver', 'krv'), K = await db.get('bible', `krv:${b}:${c}`), N = await db.get('bible', `niv:${b}:${c}`);
+    const vers = [...new Map((await db.all('packs')).flatMap(p => p.bibles || []).map(x => [x.id, x])).values()], has = id => vers.some(x => x.id === id), en0 = await db.kv('en', 'niv'), en = has(en0) ? en0 : 'niv';
+    let mode = await db.kv('ver', 'krv'); if (mode !== 'both' && !has(mode)) mode = 'krv';
+    const K = await db.get('bible', `krv:${b}:${c}`), N = await db.get('bible', `${mode === 'both' ? en : mode}:${b}:${c}`) || {rows: []}, enName = vers.find(x => x.id === en)?.name || 'NIV';
     const no = '<span class="none">본문에 없는 절</span>', line = (r, en) => `${r[2] ? `<p class="vh">${esc(r[2])}</p>` : ''}<p class="v" data-v="${r[0]}" data-to="${r[3] || r[0]}"><sup>${num(r)}</sup>${esc(r[1]) || no}${en || ''}</p>`;
-    let h = ''; if (mode === 'niv') h = N.rows.map(r => line(r)).join('');
-    else if (mode === 'krv') h = K.rows.map(r => line(r)).join('');
-    else { const used = new Set(); h = K.rows.map(r => { const e = N.rows.filter(x => x[0] >= r[0] && x[0] <= (r[3] || r[0])); e.forEach(x => used.add(x[0])); return line(r, e.length ? `<span class="en" lang="en">${e.map(x => (e.length > 1 ? x[0] + ' ' : '') + esc(x[1])).join(' ')}</span>` : `<span class="en none">NIV에는 이 절 번호가 없습니다</span>`); }).join('') + N.rows.filter(x => !used.has(x[0])).map(x => line([x[0], x[1]])).join(''); }
+    let h = ''; if (mode === 'krv') h = K.rows.map(r => line(r)).join('');
+    else if (mode !== 'both') h = N.rows.map(r => line(r)).join('');
+    else { const used = new Set(); h = K.rows.map(r => { const e = N.rows.filter(x => x[0] >= r[0] && x[0] <= (r[3] || r[0])); e.forEach(x => used.add(x[0])); return line(r, e.length ? `<span class="en" lang="en">${e.map(x => (e.length > 1 ? x[0] + ' ' : '') + esc(x[1])).join(' ')}</span>` : `<span class="en none">${esc(enName)}에는 이 절 번호가 없습니다</span>`); }).join('') + N.rows.filter(x => !used.has(x[0])).map(x => line([x[0], x[1]])).join(''); }
     const prev = c > 1 ? [b, c - 1] : b > 1 ? [b - 1, BOOKS[b - 2].v.length] : null, next = c < B.v.length ? [b, c + 1] : b < 66 ? [b + 1, 1] : null, a = (x, t) => x ? `<a class="btn sub" href="#/bible/${x[0]}/${x[1]}">${t(label({b: x[0], c: x[1]}))}</a>` : '<span></span>';
-    main.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="역본">${[['krv', '개역개정'], ['niv', 'NIV'], ['both', '나란히']].map(([k, t]) => `<button data-m="${k}" aria-pressed="${k === mode}">${t}</button>`).join('')}</div><a href="#/bible/${b}">장 고르기</a></div><div class="read" lang="${mode === 'niv' ? 'en' : 'ko'}">${h}</div><div class="pn">${a(prev, t => '‹ ' + t)}${a(next, t => t + ' ›')}</div><div id="rel"></div>`;
-    $$('[data-m]', main).forEach(x => x.onclick = async () => { const y0 = main.getBoundingClientRect().top, e = v ? null : $$('.v', main).find(e => e.getBoundingClientRect().bottom > y0 + 8), n = e?.dataset.v, dy = e && e.getBoundingClientRect().top; await db.setKv('ver', x.dataset.m); await V.bible(b, c, v); const f = n && $$('.v', main).find(e => +e.dataset.v <= n && +e.dataset.to >= n); if (f) main.scrollTop += f.getBoundingClientRect().top - dy; });
+    main.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="역본">${[...vers.map(x => [x.id, x.name]), ['both', `나란히 (${enName})`]].map(([k, t]) => `<button data-m="${k}" aria-pressed="${k === mode}">${esc(t)}</button>`).join('')}</div><a href="#/bible/${b}">장 고르기</a></div><div class="read" lang="${mode === 'krv' || mode === 'both' ? 'ko' : 'en'}">${h}</div><div class="pn">${a(prev, t => '‹ ' + t)}${a(next, t => t + ' ›')}</div><div id="rel"></div>`;
+    $$('[data-m]', main).forEach(x => x.onclick = async () => { const y0 = main.getBoundingClientRect().top, e = v ? null : $$('.v', main).find(e => e.getBoundingClientRect().bottom > y0 + 8), n = e?.dataset.v, dy = e && e.getBoundingClientRect().top; await db.setKv('ver', x.dataset.m); if (!['krv', 'both'].includes(x.dataset.m)) await db.setKv('en', x.dataset.m); await V.bible(b, c, v); const f = n && $$('.v', main).find(e => +e.dataset.v <= n && +e.dataset.to >= n); if (f) main.scrollTop += f.getBoundingClientRect().top - dy; });
     const key = `${b}:${c}`, rel = (await items()).map(i => [i, (i.ch || []).find(x => x[0] === key)?.[1] || 0]).filter(x => x[1]).sort((x, y) => y[1] - x[1]).map(x => x[0]), im = (await db.all('images')).filter(i => i.ch.includes(key));
-    const relH = (rel.length ? `<p class="sec">이 장을 다룬 글</p>${ul(rel.slice(0, 12).map(itemLi))}` : '') + (im.length ? `<p class="sec">이 장과 관련된 그림</p>${gallery(im)}` : '');
+    const bks = (await db.all('books')).filter(x => x.bb === b);
+    const relH = (bks.length ? `<p class="sec">이 책 자료</p>${ul(bks.map(bookLi))}` : '') + (rel.length ? `<p class="sec">이 장을 다룬 글</p>${ul(rel.slice(0, 12).map(itemLi))}` : '') + (im.length ? `<p class="sec">이 장과 관련된 그림</p>${gallery(im)}` : '');
     const wide = matchMedia('(min-width:900px)').matches; (wide ? side : $('#rel')).innerHTML = relH || (wide ? '<p class="hint">이 장을 다룬 글은 아직 없습니다.</p>' : ''); await fillFigures(wide ? side : $('#rel'));
     if (v) { const e = $$('.v', main).find(x => +x.dataset.v <= v && +x.dataset.to >= v); if (e) { e.classList.add('on'); e.scrollIntoView({block: 'center'}); } return true; }
   },
   async library() {
-    title('내 서재'); const packs = await db.all('packs'), books = await db.all('books'), e = await navigator.storage.estimate?.() || {}, keep = await navigator.storage.persisted?.();
+    title('서재'); const books = (await db.all('books')).sort((a, b) => (a.order || 0) - (b.order || 0)), C = new Map();
+    for (const b of books) { const k = b.coll || '참고도서'; C.set(k, [...(C.get(k) || []), b]); }
+    main.innerHTML = head('서재') + (C.size ? ul([...C].map(([k, a]) => li(`#/shelf/${encodeURIComponent(k)}`, esc(k), `${a.length}권, ${[...new Set(a.map(b => b.group).filter(Boolean))].length || 1}묶음`))) : '<p class="hint">아직 넣은 책이 없습니다. 책 묶음(zip)을 설정에서 넣으십시오.</p>') + `<p class="sec">설정</p>${ul([li('#/settings', '화면, 자료 묶음, 기기', '글자 크기, 자료 넣기와 지우기, 저장 공간')])}`;
+  },
+  async shelf(k, g) {
+    k = decodeURIComponent(k || ''); g = g && decodeURIComponent(g); title(k); const books = (await db.all('books')).filter(b => (b.coll || '참고도서') === k).sort((a, b) => (a.order || 0) - (b.order || 0));
+    if (!books.length) return go('#/library');
+    const G = new Map(); for (const b of books) G.set(b.group || '', [...(G.get(b.group || '') || []), b]);
+    if (g != null && G.has(g)) { main.innerHTML = head(g, `${k}, ${G.get(g).length}권`) + ul(G.get(g).map(bookLi)); return; }
+    main.innerHTML = head(k, `${books.length}권`) + (G.size > 1 ? [...G].map(([n, a]) => `<p class="sec">${esc(n || '기타')} <span class="hint">${a.length}권</span></p>${ul(a.slice(0, 8).map(bookLi))}${a.length > 8 ? `<div class="row"><a class="btn sub" href="#/shelf/${encodeURIComponent(k)}/${encodeURIComponent(n)}">${a.length}권 모두 보기</a></div>` : ''}`).join('') : ul(books.map(bookLi)));
+  },
+  async settings() {
+    title('설정'); const packs = await db.all('packs'), books = await db.all('books'), e = await navigator.storage.estimate?.() || {}, keep = await navigator.storage.persisted?.();
     const S = {fs: await db.kv('fs', 18), lh: await db.kv('lh', 1.85), theme: await db.kv('theme', ''), font: await db.kv('font', '')}, opt = (k, o) => `<div class="seg" role="group">${o.map(([v, t]) => `<button data-o="${k}" data-v="${v}" aria-pressed="${String(S[k]) === String(v)}">${t}</button>`).join('')}</div>`;
-    main.innerHTML = (books.length ? `<p class="sec">참고도서</p>${ul(books.map(bookLi))}` : '')
-      + `<p class="sec">화면</p><div class="row">${opt('fs', [[16, '작게'], [18, '보통'], [20, '크게'], [23, '더 크게']])}${opt('lh', [[1.65, '좁게'], [1.85, '보통'], [2.1, '넓게']])}</div><div class="row">${opt('theme', [['', '기기 설정'], ['light', '밝게'], ['dark', '어둡게']])}${opt('font', [['', '고딕'], ['serif', '명조']])}</div>`
+    main.innerHTML = `<p class="sec">화면</p><div class="row">${opt('fs', [[16, '작게'], [18, '보통'], [20, '크게'], [23, '더 크게']])}${opt('lh', [[1.65, '좁게'], [1.85, '보통'], [2.1, '넓게']])}</div><div class="row">${opt('theme', [['', '기기 설정'], ['light', '밝게'], ['dark', '어둡게']])}${opt('font', [['', '고딕'], ['serif', '명조']])}</div>`
       + `<p class="sec">자료 묶음</p>` + (packs.map(p => `<p>${esc(p.title)} <span class="hint">(${esc(p.version)}, 글 ${p.n.items}편, 그림 ${p.n.images}점, 책 ${p.n.books}권)</span> <button data-del="${esc(p.id)}">지우기</button></p>`).join('') || '<p class="hint">아직 넣은 자료가 없습니다.</p>') + picker()
       + `<p class="sec">이 기기</p><p>${(e.usage / 1e6 || 0).toFixed(0)}MB를 쓰고 있고, 최대 ${(e.quota / 1e9 || 0).toFixed(0)}GB까지 쓸 수 있습니다. ${keep ? '브라우저가 자료를 마음대로 지우지 않습니다.' : '공간이 모자라면 브라우저가 자료를 지울 수 있습니다. 앱으로 설치하면 이 위험이 줄어듭니다.'}</p><p class="hint">오프라인 준비: ${navigator.serviceWorker?.controller ? '되었습니다' : '아직 안 되었습니다. 인터넷에 연결된 채로 앱을 한 번 닫았다가 여십시오'}. ${VERSION}.</p>`
       + (inst ? '<div class="row"><button class="btn" id="inst">이 기기에 설치</button></div>' : '')
@@ -104,13 +118,18 @@ const V = {
   },
 };
 let seq2 = 0;
-const bookLi = b => li(`#/book/${b.id}`, esc(b.title), esc(`${b.titleKo}, ${b.series}, ${b.pages}쪽`));
+const bookLi = b => li(`#/book/${b.id}`, esc(b.title), esc([b.titleKo, b.group || b.series, b.pages + '쪽'].filter(Boolean).join(', ')));
 const gallery = a => `<div class="gallery">${a.map(i => `<figure data-img="${i.id}"><figcaption>${esc(i.title)}</figcaption></figure>`).join('')}</div>`;
 function results(res, R, q) {
   const w = R?.words || [], hl = encodeURIComponent(q), sec = (name, a, f, first = 6) => a.length ? `<section data-n="${name}"><p class="sec">${name} ${a.length}</p>${ul(a.slice(0, first).map(f))}${a.length > first ? '<button class="more">더 보기</button>' : ''}</section>` : '';
-  const G = [['글 제목', R.titles, itemLi], ['글', R.text, u => li(`#/${u.item.day ? 'day/' + u.item.day : 'item/' + u.item.id}/${u.tab.id}/${u.k}?${hl}`, esc((u.item.day ? `Day ${u.item.day}. ` : '') + u.item.title), snippet(u.t, w, esc) + ` <span class="hint">${esc(u.tab.title)}</span>`)], ['그림', R.images, i => li(`#/item/${i.item}/img/${i.id}`, markWords(i.title, w, esc), esc(i.from))], ['성경 본문', R.bible, v => li(`#/bible/${v.b}/${v.c}/${v.v}`, `${label(v)} <small style="display:inline">${esc(R.names[v.ver] || '')}</small>`, markWords(v.t, w, esc))], ['책', R.pages, p => li(`#/book/${p.book.id}/${p.p}`, `${esc(p.book.title)} ${p.p}쪽`, snippet(p.t, w, esc))]];
+  const G = [['글 제목', R.titles, itemLi], ['글', R.text, u => li(`#/${u.item.day ? 'day/' + u.item.day : 'item/' + u.item.id}/${u.tab.id}/${u.k}?${hl}`, esc((u.item.day ? `Day ${u.item.day}. ` : '') + u.item.title), snippet(u.t, w, esc) + ` <span class="hint">${esc(u.tab.title)}</span>`)], ['그림', R.images, i => li(`#/item/${i.item}/img/${i.id}`, markWords(i.title, w, esc), esc(i.from))], ['성경 본문', R.bible, v => li(`#/bible/${v.b}/${v.c}/${v.v}`, `${label(v)} <small style="display:inline">${esc(R.names[v.ver] || '')}</small>`, markWords(v.t, w, esc))]];
   res.innerHTML = (R.ref ? `<div class="row"><a class="btn" href="#/bible/${R.ref.b}/${R.ref.c}${R.ref.v ? '/' + R.ref.v : ''}">${label(R.ref)} 열기</a></div>` : '') + G.map(([n, a, f]) => sec(n, a, f)).join('') || `<p class="hint">찾은 것이 없습니다. 낱말을 줄이거나 다르게 써 보십시오.</p>`;
   $$('.more', res).forEach(b => b.onclick = () => { const [n, a, f] = G.find(g => g[0] === b.parentElement.dataset.n), u = $('.list', b.parentElement), k = u.children.length; u.insertAdjacentHTML('beforeend', a.slice(k, k + 40).map(f).join('')); if (u.children.length >= a.length) b.remove(); });
+  if (!R.nbooks) return;
+  res.insertAdjacentHTML('beforeend', `<section id="bk"><p class="sec">책 <span class="hint">${R.nbooks}권에서 찾습니다</span></p><ul class="list"></ul><p class="hint" id="bkst"></p></section>`);
+  const my = seq2, u = $('#bk .list', res), st = $('#bkst', res), alive = () => my === seq2 && res.isConnected; let shown = 0;
+  const go1 = async () => { const n = await searchBooks(q, (hits, i, all) => { st.textContent = `${i}/${all}권 찾음`; if (hits.length) { u.insertAdjacentHTML('beforeend', hits.map(p => li(`#/book/${p.book.id}/${p.p}`, `${esc(p.book.title)} ${p.p}쪽`, snippet(p.t, w, esc))).join('')); shown += hits.length; } }, alive); if (alive()) st.textContent = n ? (n >= 300 ? '앞의 300쪽만 보입니다. 낱말을 더 넣어 좁히십시오.' : '') : '책에서는 찾은 쪽이 없습니다.'; };
+  go1();
 }
 async function showDoc(i, tab, k) {
   const d = await db.get('docs', i.id), im = (await db.all('images')).filter(x => x.item === i.id), all = await items(), tabs = d.sections.map(s => [s.id, s.title]); let focusImg;
@@ -145,7 +164,7 @@ async function bindGoogle() {
 let query = '';
 async function route() {
   const my = ++seq; clearTimeout(posT); let h = location.hash || '#/today'; query = ''; const qi = h.indexOf('?'); if (qi > 0) { query = h.slice(qi + 1); h = h.slice(0, qi); }
-  const [, name, ...a] = h.split('/'), v = V[name] ? name : 'today', top = {day: 'plan', item: 'plan', images: 'topics', book: 'library'}[v] || v;
+  const [, name, ...a] = h.split('/'), v = V[name] ? name : 'today', top = {day: 'plan', item: 'plan', images: 'topics', book: 'library', shelf: 'library', settings: 'library'}[v] || v;
   closePdf(); posKey = null; side.innerHTML = ''; freeUrls(); $$('dialog').forEach(d => d.close());
   $('#nav').innerHTML = MENU.map(([k, t]) => `<a href="#/${k}" ${k === top ? 'aria-current="page"' : ''}>${t}</a>`).join(''); $('#back').hidden = MENU.some(m => m[0] === v) && !a[0]; $('#find').hidden = v === 'search';
   try { const kept = await V[v](...a.map(x => v === 'search' ? x : decodeURIComponent(x))); if (my !== seq) return; if (!kept) main.scrollTop = 0; }

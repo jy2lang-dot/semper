@@ -27,7 +27,7 @@ export async function importPack(file, tell) {
   for (const [p, n] of Object.entries(m.files)) if (z.size(p) !== n) throw new Error('묶음 안에 빠진 파일이 있습니다. 다시 받아 주십시오.');
   const est = await navigator.storage.estimate(), need = file.size * 1.6, free = (est.quota || 0) - (est.usage || 0);
   if (est.quota && free < need) throw new Error(`저장 공간이 모자랍니다. ${MB(need)}가 필요한데 ${MB(free)}를 쓸 수 있습니다.`);
-  const pack = m.id, R = {packs: [], items: [], docs: [], images: [], books: [], bible: []}, big = [...m.images, ...m.books].map(x => x.file);
+  const pack = m.id, R = {packs: [], items: [], docs: [], images: [], books: [], bible: []}, big = [...m.images.map(x => x.file), ...m.books.flatMap(x => [x.file, x.text])];
   let n = 0; const total = big.length + m.items.length + m.bibles.length * 2 + m.books.length, step = t => tell(t, ++n / total);
   for (const p of big) { if (await db.fileSize(p) !== m.files[p]) await db.writeFile(p, await z.blob(p)); step('그림과 책을 저장합니다'); }
   for (const it of m.items) {
@@ -50,7 +50,7 @@ export async function importPack(file, tell) {
     const c2 = host?.sub && titleCtx(host.sub.split(' › ').pop()); if (!set.size && c2) for (let k = c2.c; k <= (c2.c2 || c2.c); k++) set.add(`${c2.b}:${k}`);
     R.images.push({...i, pack, ch: [...set], cat: host?.cat});
   }
-  for (const b of m.books) { R.books.push({...b, pack, text: await z.json(b.text)}); step('책 글자를 정리합니다'); }
+  for (const b of m.books) { R.books.push({...b, pack}); step('책을 정리합니다'); }
   for (const b of m.bibles) {
     const t = await z.json(b.file); step('성경을 넣습니다');
     t.forEach((chs, i) => chs.forEach((rows, j) => R.bible.push({id: `${b.id}:${i + 1}:${j + 1}`, pack, ver: b.id, b: i + 1, c: j + 1, rows}))); step('성경을 넣습니다');

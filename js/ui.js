@@ -31,8 +31,8 @@ export const num = r => r[3] ? `${r[0]}–${r[3]}` : r[0];
 export async function verseSheet(code) {
   const [b, c, v, v2, c2] = code.split('.').map(Number), r = {b, c, v: v || undefined, v2: v2 || undefined, c2: c2 || undefined};
   if (!v) return go(`#/bible/${b}/${c}`);
-  const out = []; const bibles = (await db.all('packs')).flatMap(p => p.bibles);
-  if (!bibles.length) return toast('성경 본문이 아직 없습니다. 내 서재에서 자료를 넣으십시오.');
+  const out = []; const bibles = [...new Map((await db.all('packs')).flatMap(p => p.bibles || []).map(x => [x.id, x])).values()];
+  if (!bibles.length) return toast('성경 본문이 아직 없습니다. 서재의 설정에서 자료를 넣으십시오.');
   for (const x of bibles) {
     let h = ''; for (let k = c; k <= (c2 || c); k++) { const ch = await db.get('bible', `${x.id}:${b}:${k}`); if (ch) h += pick(ch.rows, k === c ? v : 1, c2 ? (k === c2 ? v2 : 999) : v2).map(q => `<p class="v"><sup>${num(q)}</sup>${esc(q[1]) || '<span class="none">본문에 없는 절</span>'}</p>`).join(''); }
     out.push(`<p class="sec">${esc(x.name)}</p><div class="read" lang="${x.lang}">${h || '<p class="none">이 역본에는 이 절 번호가 없습니다.</p>'}</div>`);

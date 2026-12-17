@@ -9,7 +9,7 @@ export async function openPdf(book, want) {
   if (!lib) { lib = await import('../vendor/pdfjs/pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs'; if ('rendererSrc' in lib.GlobalWorkerOptions) lib.GlobalWorkerOptions.rendererSrc = base + 'pdf.renderer.min.mjs'; }
   const url = URL.createObjectURL(await db.readFile(file)); if (dead) return;
   task = lib.getDocument({url, standardFontDataUrl: base + 'standard_fonts/', wasmUrl: base + 'wasm/', iccUrl: base + 'iccs/', isEvalSupported: false});
-  try { doc = await task.promise; } catch (e) { if (!dead) { main.classList.remove('pdf'); main.innerHTML = '<p class="warn">이 책을 열지 못했습니다. 내 서재에서 자료 묶음을 다시 넣어 보십시오.</p>'; } return; } finally { setTimeout(() => URL.revokeObjectURL(url), 60000); }
+  try { doc = await task.promise; } catch (e) { if (!dead) { main.classList.remove('pdf'); main.innerHTML = '<p class="warn">이 책을 열지 못했습니다. 서재의 설정에서 자료 묶음을 다시 넣어 보십시오.</p>'; } return; } finally { setTimeout(() => URL.revokeObjectURL(url), 60000); }
   if (dead) return;
   const v1 = (await doc.getPage(1)).getViewport({scale: 1}); let zoom = 1, now = 1; const R = new Map(), L = [];
   const width = () => Math.min(box.clientWidth - 16, 900) * zoom;
