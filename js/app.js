@@ -21,15 +21,25 @@ async function empty() {
   if ((await db.all('packs')).length) return false;
   main.innerHTML = head('자료를 넣으면 시작합니다', '이 앱에는 아직 아무 자료도 없습니다. 받아 둔 자료 묶음(zip) 파일을 고르십시오. 파일은 이 기기 안에만 저장됩니다.') + picker(); bindPicker(); return true;
 }
-const picker = () => `<div class="row"><label class="btn" tabindex="0">자료 묶음 고르기<input type="file" accept=".zip,application/zip" hidden></label></div><div id="prog"></div>`;
+const picker = () => `<div class="row"><label class="btn" tabindex="0">자료 묶음 고르기<input type="file" accept=".zip,application/zip" multiple hidden></label></div><p class="hint">여러 묶음을 한꺼번에 골라도 됩니다. 하나씩 차례로 넣습니다.</p><div id="prog"></div>`;
 let busy = false;
 function bindPicker() {
   const inp = $('input[type=file]', main), p = $('#prog', main); inp.parentElement.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') inp.click(); };
   inp.onchange = async () => {
-    const f = inp.files[0]; if (!f || busy) return; busy = true; inp.disabled = true; let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
-    p.innerHTML = '<progress max="1" value="0"></progress><p class="hint"></p>';
-    try { const r = await importPack(f, (t, v) => { const g = $('progress', p); if (g) { g.value = v; $('.hint', p).textContent = t; } }); resetSearch(); toast('자료를 넣었습니다.'); go('#/today'); if (location.hash === '#/today') route(); }
-    catch (e) { console.error(e); p.innerHTML = `<p class="warn">${esc(e.name === 'QuotaExceededError' ? '저장 공간이 모자라 멈췄습니다. 공간을 비운 뒤 다시 넣으십시오.' : e.message)}<br>이미 있던 자료는 그대로입니다.</p>`; }
+    const fs = [...inp.files]; if (!fs.length || busy) return; busy = true; inp.disabled = true; let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+    const N = fs.length, done = [], bad = [];
+    p.innerHTML = '<progress max="1" value="0"></progress><p class="hint"></p><ul class="list" id="impres"></ul>';
+    const note = (ok, f, m) => $('#impres', p)?.insertAdjacentHTML('beforeend', `<li><span class="${ok ? '' : 'warn'}">${ok ? '넣음' : '못 넣음'}: ${esc(f.name)}</span>${m ? `<small>${esc(m)}</small>` : ''}</li>`);
+    try {
+      for (const [i, f] of fs.entries()) {
+        const pre = N > 1 ? `${i + 1}/${N} ${f.name} — ` : '';
+        try { await importPack(f, (t, v) => { const g = $('progress', p); if (g) { g.value = (i + v) / N; $('.hint', p).textContent = pre + t; } }); done.push(f); if (N > 1) note(true, f); }
+        catch (e) { console.error(e); const m = e.name === 'QuotaExceededError' ? '저장 공간이 모자랍니다. 공간을 비운 뒤 다시 넣으십시오.' : e.message; bad.push(f); note(false, f, m); if (e.name === 'QuotaExceededError') { fs.slice(i + 1).forEach(x => note(false, x, '저장 공간이 모자라 넣지 않았습니다.')); bad.push(...fs.slice(i + 1)); break; } }
+      }
+      if (done.length) resetSearch();
+      if (!bad.length) { toast(N > 1 ? `자료 묶음 ${N}개를 넣었습니다.` : '자료를 넣었습니다.'); go('#/today'); if (location.hash === '#/today') route(); }
+      else { const list = $('#impres', p).innerHTML; if (done.length) await route(); const q = $('#prog', main) || p; q.innerHTML = `<p class="hint"><span class="warn">${done.length}개를 넣고 ${bad.length}개는 넣지 못했습니다.</span> 못 넣은 묶음 때문에 이미 있던 자료가 바뀌지는 않습니다.</p><ul class="list" id="impres">${list}</ul>`; }
+    }
     finally { busy = false; inp.disabled = false; inp.value = ''; lock?.release().catch(() => {}); }
   };
 }
