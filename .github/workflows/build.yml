@@ -21,9 +21,40 @@ jobs:
         env:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: "1.${{ github.run_number }}"
-        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+        run: chmod +x gradlew && ./gradlew assembleRelease assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with: { name: android, path: android/app/build/outputs/apk/release/*.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: android-debug, path: android/app/build/outputs/apk/debug/*.apk }
+  android-test:
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: android-debug, path: dbg }
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install -r dbg/app-debug.apk
+            adb logcat -c
+            adb shell am start -n com.allenchoe.semper/.MainActivity
+            sleep 40
+            adb logcat -d > logcat.txt || true
+            adb exec-out screencap -p > android-shot.png
+            adb shell input keyevent 4
+            sleep 3
+            adb shell dumpsys activity activities | grep -i semper > back.txt || true
+      - run: grep -E "SEMPER-CHECK|Console|chromium|AndroidRuntime" logcat.txt | head -200 > android-check.txt; cat android-check.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: android-check, path: "android-check.txt\nandroid-shot.png" }
   windows:
     runs-on: windows-latest
     steps:
@@ -36,11 +67,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: src-tauri/target/release/bundle/nsis/*.exe }
   release:
-    needs: [android, windows]
+    needs: [android, windows, android-test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: out, merge-multiple: true }
+        with: { path: out, merge-multiple: true, pattern: 'android*' }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: windows }
+      - run: rm -f out/app-debug.apk
       - run: ls -la out
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: gh release create "build-${{ github.run_number }}" out/* --repo "${{ github.repository }}" --target build --prerelease --title "앱 빌드 ${{ github.run_number }}" --notes "서명 전 APK와 Windows 설치 파일. 자료는 들어 있지 않습니다."

@@ -197,3 +197,10 @@ if ('serviceWorker' in navigator && !NATIVE) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re) { re = true; location.reload(); } });
 }
 try { await look(); await route(); } catch (e) { console.error(e); main.innerHTML = '<p class="warn">이 브라우저에서는 저장 기능을 쓸 수 없습니다. 시크릿 창이 아닌 Chrome이나 Edge에서 여십시오.</p>'; }
+if (NATIVE) (async () => { // 설치 앱 자가 점검: 기기 로그에서 확인한다
+  const r = {ua: navigator.userAgent.slice(-60)};
+  try { const d = await navigator.storage.getDirectory(), f = await d.getFileHandle('_check', {create: true}), w = await f.createWritable(); await w.write('ok'); await w.close(); r.opfs = await (await f.getFile()).text(); await d.removeEntry('_check'); } catch (e) { r.opfs = 'ERR ' + e.message; }
+  try { await db.kv('x', 0); r.idb = 'ok'; } catch (e) { r.idb = 'ERR ' + e.message; }
+  r.persist = await navigator.storage.persist?.().catch(() => 'ERR'); r.multiple = !!$('input[type=file]')?.multiple; r.hash = location.href;
+  console.log('SEMPER-CHECK ' + JSON.stringify(r));
+})();
