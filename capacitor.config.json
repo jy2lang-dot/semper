@@ -1,0 +1,7 @@
+{
+  "appId": "com.allenchoe.semper",
+  "appName": "Semper",
+  "webDir": "www",
+  "android": { "adjustMarginsForEdgeToEdge": "force", "allowMixedContent": false },
+  "server": { "androidScheme": "https" }
+}
