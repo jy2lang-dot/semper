@@ -3,6 +3,7 @@ import * as db from './db.js'; import {BOOKS} from './books.js'; import {label} 
 import {fillFigures, openImage} from './viewer.js'; import {openPdf, closePdf} from './pdf.js';
 import {search, searchBooks, snippet, markWords, norm, resetSearch} from './search.js'; import {importPack, removePack} from './importer.js'; import * as G from './gdrive.js';
 export const VERSION = '기본판 1';
+export const NATIVE = !!(window.Capacitor?.isNativePlatform?.() || window.__TAURI_INTERNALS__);
 const MENU = [['today', '오늘'], ['plan', '커리큘럼'], ['topics', '주제'], ['bible', '성경'], ['library', '서재']];
 const CATS = ['구약', '신약', '조직신학', '교회사', '변증학', '통합', '실천신학'];
 const day1 = d => new Date(...d.split('-').map((x, i) => i === 1 ? x - 1 : +x));
@@ -21,7 +22,7 @@ async function empty() {
   if ((await db.all('packs')).length) return false;
   main.innerHTML = head('자료를 넣으면 시작합니다', '이 앱에는 아직 아무 자료도 없습니다. 받아 둔 자료 묶음(zip) 파일을 고르십시오. 파일은 이 기기 안에만 저장됩니다.') + picker(); bindPicker(); return true;
 }
-const picker = () => `<div class="row"><label class="btn" tabindex="0">자료 묶음 고르기<input type="file" accept=".zip,application/zip" multiple hidden></label></div><p class="hint">여러 묶음을 한꺼번에 골라도 됩니다. 하나씩 차례로 넣습니다.</p><div id="prog"></div>`;
+const picker = () => `<div class="row"><label class="btn" tabindex="0">자료 묶음 고르기<input type="file" ${NATIVE ? '' : 'accept=".zip,application/zip"'} multiple hidden></label></div><p class="hint">여러 묶음을 한꺼번에 골라도 됩니다. 하나씩 차례로 넣습니다.</p><div id="prog"></div>`;
 let busy = false;
 function bindPicker() {
   const inp = $('input[type=file]', main), p = $('#prog', main); inp.parentElement.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') inp.click(); };
@@ -112,7 +113,7 @@ const V = {
     const S = {fs: await db.kv('fs', 18), lh: await db.kv('lh', 1.85), theme: await db.kv('theme', ''), font: await db.kv('font', '')}, opt = (k, o) => `<div class="seg" role="group">${o.map(([v, t]) => `<button data-o="${k}" data-v="${v}" aria-pressed="${String(S[k]) === String(v)}">${t}</button>`).join('')}</div>`;
     main.innerHTML = `<p class="sec">화면</p><div class="row">${opt('fs', [[16, '작게'], [18, '보통'], [20, '크게'], [23, '더 크게']])}${opt('lh', [[1.65, '좁게'], [1.85, '보통'], [2.1, '넓게']])}</div><div class="row">${opt('theme', [['', '기기 설정'], ['light', '밝게'], ['dark', '어둡게']])}${opt('font', [['', '고딕'], ['serif', '명조']])}</div>`
       + `<p class="sec">자료 묶음</p>` + (packs.map(p => `<p>${esc(p.title)} <span class="hint">(${esc(p.version)}, 글 ${p.n.items}편, 그림 ${p.n.images}점, 책 ${p.n.books}권)</span> <button data-del="${esc(p.id)}">지우기</button></p>`).join('') || '<p class="hint">아직 넣은 자료가 없습니다.</p>') + picker()
-      + `<p class="sec">이 기기</p><p>${(e.usage / 1e6 || 0).toFixed(0)}MB를 쓰고 있고, 최대 ${(e.quota / 1e9 || 0).toFixed(0)}GB까지 쓸 수 있습니다. ${keep ? '브라우저가 자료를 마음대로 지우지 않습니다.' : '공간이 모자라면 브라우저가 자료를 지울 수 있습니다. 앱으로 설치하면 이 위험이 줄어듭니다.'}</p><p class="hint">오프라인 준비: ${navigator.serviceWorker?.controller ? '되었습니다' : '아직 안 되었습니다. 인터넷에 연결된 채로 앱을 한 번 닫았다가 여십시오'}. ${VERSION}.</p>`
+      + `<p class="sec">이 기기</p><p>${(e.usage / 1e6 || 0).toFixed(0)}MB를 쓰고 있고, 최대 ${(e.quota / 1e9 || 0).toFixed(0)}GB까지 쓸 수 있습니다. ${keep || NATIVE ? '기기가 자료를 마음대로 지우지 않습니다.' : '공간이 모자라면 브라우저가 자료를 지울 수 있습니다. 앱으로 설치하면 이 위험이 줄어듭니다.'}</p><p class="hint">${NATIVE ? '설치한 앱이라 인터넷 없이 돌아갑니다' : `오프라인 준비: ${navigator.serviceWorker?.controller ? '되었습니다' : '아직 안 되었습니다. 인터넷에 연결된 채로 앱을 한 번 닫았다가 여십시오'}`}. ${VERSION}${NATIVE ? (window.Capacitor ? ', Android 앱' : ', Windows 앱') : ''}.</p>`
       + (inst ? '<div class="row"><button class="btn" id="inst">이 기기에 설치</button></div>' : '')
       + `<p class="sec">구글 로그인 시험</p><p>동기화를 만들기 전에, 로그인이 되는지와 얼마나 자주 풀리는지를 세 기기에서 확인합니다.</p><p><label>클라이언트 ID<input type="text" id="cid" autocomplete="off" spellcheck="false" placeholder="….apps.googleusercontent.com" value="${esc(await db.kv('cid', ''))}"></label></p><p><label>이 기기 이름<input type="text" id="dev" placeholder="폰, 태블릿, 랩탑" value="${esc(await db.kv('dev', ''))}"></label></p><div class="row"><button class="btn" id="glog">로그인하고 표시 남기기</button><button id="gclr">시험 기록 지우기</button></div><div id="gout"></div>`;
     bindPicker(); $$('[data-o]', main).forEach(x => x.onclick = async () => { await db.setKv(x.dataset.o, x.dataset.v); await look(); $$(`[data-o=${x.dataset.o}]`, main).forEach(y => y.setAttribute('aria-pressed', y === x)); });
@@ -190,7 +191,7 @@ main.addEventListener('scroll', () => { if (!posKey) return; clearTimeout(posT);
 $('#back').onclick = () => history.length > 1 ? history.back() : go('#/today'); $('#find').onclick = () => go('#/search');
 addEventListener('keydown', e => { if ((e.key === '/' || (e.key === 'k' && (e.ctrlKey || e.metaKey))) && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); go('#/search'); } });
 addEventListener('hashchange', route);
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && !NATIVE) {
   const had = !!navigator.serviceWorker.controller; let re = false;
   navigator.serviceWorker.register('sw.js').then(r => { const w = s => s && s.addEventListener('statechange', () => { if (s.state === 'installed' && had) toast('새 버전이 있습니다.', '바꾸기', () => s.postMessage('go')); }); w(r.installing); r.addEventListener('updatefound', () => w(r.installing)); if (r.waiting && had) toast('새 버전이 있습니다.', '바꾸기', () => r.waiting.postMessage('go')); }).catch(console.error);
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re) { re = true; location.reload(); } });
